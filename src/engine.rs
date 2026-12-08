@@ -72,13 +72,16 @@ enum ParseStatus {
 pub enum ProviderFilter {
     Claude,
     Codex,
+    Cortex,
 }
 
 impl ProviderFilter {
     fn matches(self, provider: Provider) -> bool {
         matches!(
             (self, provider),
-            (Self::Claude, Provider::Claude) | (Self::Codex, Provider::Codex)
+            (Self::Claude, Provider::Claude)
+                | (Self::Codex, Provider::Codex)
+                | (Self::Cortex, Provider::Cortex)
         )
     }
 }
@@ -514,6 +517,7 @@ impl Engine {
         let provider = match required(self.fields.provider, "provider")?.as_str() {
             "claude" => Provider::Claude,
             "codex" => Provider::Codex,
+            "cortex" => Provider::Cortex,
             value => bail!("unknown indexed provider {value}"),
         };
         Ok(Session {
@@ -875,6 +879,7 @@ mod tests {
             let paths = AppPaths {
                 claude_root: temp.path().join("claude"),
                 codex_root: temp.path().join("codex"),
+                cortex_root: temp.path().join("cortex"),
                 data_root: temp.path().join("data"),
             };
             fs::create_dir_all(paths.claude_root.join("projects/test")).unwrap();

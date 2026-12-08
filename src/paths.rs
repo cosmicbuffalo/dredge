@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 pub struct AppPaths {
     pub claude_root: PathBuf,
     pub codex_root: PathBuf,
+    pub cortex_root: PathBuf,
     pub data_root: PathBuf,
 }
 
@@ -21,6 +22,11 @@ impl AppPaths {
             .map(PathBuf::from)
             .or_else(|| home.as_ref().map(|path| path.join(".codex")))
             .context("HOME or CODEX_HOME must be set")?;
+        // Cortex Code keeps its conversations under ~/.snowflake/cortex.
+        let cortex_root = home
+            .as_ref()
+            .map(|path| path.join(".snowflake").join("cortex"))
+            .context("HOME must be set")?;
         let data_root = env::var_os("DREDGE_DATA_DIR")
             .map(PathBuf::from)
             .or_else(|| {
@@ -36,6 +42,7 @@ impl AppPaths {
         Ok(Self {
             claude_root,
             codex_root,
+            cortex_root,
             data_root,
         })
     }

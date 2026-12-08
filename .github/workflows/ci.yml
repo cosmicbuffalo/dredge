@@ -58,6 +58,21 @@ jobs:
   # (A tag pushed with the workflow's own token would not start another run,
   # so publishing happens here rather than on a tag push.) Pull requests that
   # bump the version build every target too, without publishing.
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable branch
+        with:
+          toolchain: stable
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Check dependencies against the RustSec advisory database
+        run: cargo audit
+
   version:
     runs-on: ubuntu-24.04
     outputs:
@@ -91,7 +106,7 @@ jobs:
 
   build-release:
     if: needs.version.outputs.build == 'true'
-    needs: [test, msrv, version]
+    needs: [test, msrv, audit, version]
     strategy:
       matrix:
         include:

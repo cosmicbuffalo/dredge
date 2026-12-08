@@ -1,9 +1,9 @@
 # Dredge
 
 Dredge is a small, local-first full-text search engine for interactive AI-agent
-session history. It incrementally indexes Claude Code and Codex transcripts and
-returns sessions ranked by text relevance and recency. It never contacts a
-network service and it does not resume or control sessions.
+session history. It incrementally indexes Claude Code, Codex and Cortex Code
+transcripts and returns sessions ranked by text relevance and recency. It never
+contacts a network service and it does not resume or control sessions.
 
 Dredge uses [Tantivy](https://github.com/quickwit-oss/tantivy), an external
 open-source Rust full-text search library, as an embedded dependency for its
@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/cosmicbuffalo/dredge/main/install.s
 
 The installer puts `dredge` in `~/.local/bin` and checks the binary against the
 release's `checksums.txt`; when an authenticated `gh` is available it also
-verifies GitHub build provenance. Set `DREDGE_VERSION` (e.g. `0.1.1`) to pin a
+verifies GitHub build provenance. Set `DREDGE_VERSION` (e.g. `0.1.2`) to pin a
 release, `DREDGE_BIN_DIR` to choose the directory, or
 `DREDGE_VERIFY_ATTESTATION=1` to require the provenance check. Uninstall by
 deleting the binary.
@@ -34,7 +34,7 @@ deleting the binary.
 To build from source instead (Rust 1.88 or newer):
 
 ```sh
-cargo install --git https://github.com/cosmicbuffalo/dredge --tag v0.1.1 --locked
+cargo install --git https://github.com/cosmicbuffalo/dredge --tag v0.1.2 --locked
 ```
 
 From a checkout, `cargo install --path . --locked` installs the working tree.
@@ -69,7 +69,9 @@ Claude transcripts are discovered as direct `*.jsonl` children beneath
 `$CLAUDE_CONFIG_DIR/projects`, defaulting to `~/.claude/projects`. Nested agent
 directories are not indexed. Codex transcripts are discovered as
 `rollout-*.jsonl` under `$CODEX_HOME/sessions/YYYY/MM/DD`, defaulting to
-`~/.codex/sessions`.
+`~/.codex/sessions`. Cortex Code conversations are discovered as
+`*.history.jsonl` under `~/.snowflake/cortex/conversations`, with titles and
+working directories from the `<id>.json` file beside each one.
 
 The index is stored beneath:
 
