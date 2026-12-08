@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/cosmicbuffalo/dredge/main/install.s
 
 The installer puts `dredge` in `~/.local/bin` and checks the binary against the
 release's `checksums.txt`; when an authenticated `gh` is available it also
-verifies GitHub build provenance. Set `DREDGE_VERSION` (e.g. `0.1.1`) to pin a
+verifies GitHub build provenance. Set `DREDGE_VERSION` (e.g. `0.1.2`) to pin a
 release, `DREDGE_BIN_DIR` to choose the directory, or
 `DREDGE_VERIFY_ATTESTATION=1` to require the provenance check. Uninstall by
 deleting the binary.
@@ -34,7 +34,7 @@ deleting the binary.
 To build from source instead (Rust 1.88 or newer):
 
 ```sh
-cargo install --git https://github.com/cosmicbuffalo/dredge --tag v0.1.1 --locked
+cargo install --git https://github.com/cosmicbuffalo/dredge --tag v0.1.2 --locked
 ```
 
 From a checkout, `cargo install --path . --locked` installs the working tree.
