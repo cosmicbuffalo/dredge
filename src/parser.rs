@@ -20,6 +20,7 @@ pub fn parse(
     match file.provider {
         Provider::Claude => parse_claude(file),
         Provider::Codex => parse_codex(file, codex_titles),
+        Provider::Cortex => parse_cortex(file),
     }
 }
 
@@ -217,6 +218,90 @@ fn parse_codex(
         accumulator,
         file,
     )))
+}
+
+fn parse_cortex(file: &TranscriptFile) -> Result<Option<Session>> {
+    let Some(session_id) = file
+        .path
+        .file_name()
+        .and_then(|part| part.to_str())
+        .and_then(|name| name.strip_suffix(".history.jsonl"))
+        .map(str::to_owned)
+    else {
+        return Ok(None);
+    };
+    let metadata = cortex_metadata(file, &session_id);
+    // A subagent's conversation is driven by its parent, not the user, and
+    // cannot be resumed on its own, like Claude's sidechains.
+    if text_value(&metadata, &["session_type"]) == Some("subagent") {
+        return Ok(None);
+    }
+    let mut accumulator = Accumulator {
+        cwd: text_value(&metadata, &["working_directory"]).map(str::to_owned),
+        git_branch: text_value(&metadata, &["git_branch"]).map(str::to_owned),
+        ..Accumulator::default()
+    };
+    for_each_json_line(file, |value| {
+        accumulator.observe_timestamp(
+            value
+                .get("created_on")
+                .and_then(parse_timestamp)
+                .or_else(|| value.get("user_sent_time").and_then(parse_timestamp))
+                .or_else(|| value.get("assistant_sent_time").and_then(parse_timestamp)),
+        );
+        let role = value.get("role").and_then(Value::as_str).unwrap_or("");
+        if matches!(role, "user" | "assistant") {
+            let text = cortex_content(value.get("content"), role == "user");
+            if !text.is_empty() {
+                accumulator.add_message(role, text);
+            }
+        }
+    })?;
+    if accumulator.first_prompt.is_none() {
+        return Ok(None);
+    }
+    // Cortex names a new conversation with this placeholder until its
+    // generated title arrives; the prompt says more than the id.
+    let placeholder = format!("Chat for session: {session_id}");
+    let generated = first_text(&metadata, &["title"]).filter(|title| *title != placeholder);
+    let (title, title_source) = choose_title(
+        None,
+        generated.map(|title| (title, "ai")),
+        None,
+        accumulator.first_prompt.clone(),
+    );
+    Ok(Some(finish_session(
+        Provider::Cortex,
+        session_id,
+        title,
+        title_source,
+        accumulator,
+        file,
+    )))
+}
+
+fn cortex_metadata(file: &TranscriptFile, session_id: &str) -> Value {
+    std::fs::read(file.path.with_file_name(format!("{session_id}.json")))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or(Value::Null)
+}
+
+/// Cortex marks the text the user typed with `is_user_prompt`; the other
+/// text blocks in a user message are context it injected (reminders, file
+/// contents), which stay out of the index the way Claude's wrappers do.
+/// Tool calls, tool results and thinking are skipped for every role.
+fn cortex_content(content: Option<&Value>, user: bool) -> String {
+    let Some(Value::Array(blocks)) = content else {
+        return String::new();
+    };
+    let parts: Vec<&str> = blocks
+        .iter()
+        .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
+        .filter(|block| !user || block.get("is_user_prompt").and_then(Value::as_bool) == Some(true))
+        .filter_map(|block| block.get("text").and_then(Value::as_str))
+        .collect();
+    clean_text(&parts.join(" "))
 }
 
 fn for_each_json_line(file: &TranscriptFile, mut consume: impl FnMut(Value)) -> Result<()> {
@@ -436,6 +521,101 @@ mod tests {
         assert!(session.conversation.contains("Done now"));
         assert!(!session.conversation.contains("needle"));
         assert!(!session.conversation.contains("hidden"));
+    }
+
+    fn cortex_transcript(dir: &std::path::Path, id: &str, sidecar: &str) -> std::path::PathBuf {
+        let path = dir.join(format!("{id}.history.jsonl"));
+        fs::write(
+            &path,
+            concat!(
+                "{\"id\":\"1\",\"role\":\"user\",\"user_sent_time\":\"2026-12-08T18:00:00Z\",\"content\":[",
+                "{\"type\":\"text\",\"text\":\"<system-reminder>secret needle</system-reminder>\"},",
+                "{\"type\":\"text\",\"text\":\"Fix the cortex parser\",\"is_user_prompt\":true}]}\n",
+                "{\"id\":\"2\",\"role\":\"assistant\",\"created_on\":1796752830000,\"content\":[",
+                "{\"type\":\"thinking\",\"thinking\":\"hidden\"},",
+                "{\"type\":\"text\",\"text\":\"Parser fixed\"},",
+                "{\"type\":\"tool_use\",\"name\":\"read\",\"input\":{\"path\":\"tooly\"}}]}\n",
+                "{\"id\":\"3\",\"role\":\"user\",\"user_sent_time\":\"2026-12-08T18:01:00Z\",\"content\":[",
+                "{\"type\":\"tool_result\",\"content\":\"tool output\"}]}\n",
+            ),
+        )
+        .unwrap();
+        fs::write(dir.join(format!("{id}.json")), sidecar).unwrap();
+        path
+    }
+
+    #[test]
+    fn parses_cortex_prompts_titles_and_metadata() {
+        let temp = tempdir().unwrap();
+        let path = cortex_transcript(
+            temp.path(),
+            "c0ffee",
+            r#"{"title":"Cortex parsing","working_directory":"/work","git_branch":"main"}"#,
+        );
+        let session = parse(&file(&path, Provider::Cortex), &HashMap::new())
+            .unwrap()
+            .unwrap();
+        assert_eq!(session.provider, Provider::Cortex);
+        assert_eq!(session.session_id, "c0ffee");
+        assert_eq!(session.title.as_deref(), Some("Cortex parsing"));
+        assert_eq!(session.title_source.as_deref(), Some("ai"));
+        assert_eq!(
+            session.first_prompt.as_deref(),
+            Some("Fix the cortex parser")
+        );
+        assert_eq!(session.cwd.as_deref(), Some("/work"));
+        assert_eq!(session.git_branch.as_deref(), Some("main"));
+        assert_eq!(session.started_at, Some(1_796_752_800));
+        assert_eq!(session.updated_at, 1_796_752_860);
+        assert!(session.conversation.contains("Parser fixed"));
+        for hidden in ["needle", "hidden", "tooly", "tool output"] {
+            assert!(!session.conversation.contains(hidden), "{hidden}");
+        }
+    }
+
+    #[test]
+    fn cortex_placeholder_title_falls_back_to_the_prompt() {
+        let temp = tempdir().unwrap();
+        let path = cortex_transcript(
+            temp.path(),
+            "c0ffee",
+            r#"{"title":"Chat for session: c0ffee"}"#,
+        );
+        let session = parse(&file(&path, Provider::Cortex), &HashMap::new())
+            .unwrap()
+            .unwrap();
+        assert_eq!(session.title.as_deref(), Some("Fix the cortex parser"));
+        assert_eq!(session.title_source.as_deref(), Some("prompt"));
+        assert_eq!(session.cwd, None);
+    }
+
+    #[test]
+    fn cortex_subagent_conversations_are_skipped() {
+        let temp = tempdir().unwrap();
+        let path = cortex_transcript(temp.path(), "c0ffee", r#"{"session_type":"subagent"}"#);
+        assert!(
+            parse(&file(&path, Provider::Cortex), &HashMap::new())
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    // A conversation with no typed prompt (only injected context) is not a
+    // session anyone could have started, so it is skipped like an empty one.
+    #[test]
+    fn cortex_without_a_typed_prompt_is_skipped() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("c0ffee.history.jsonl");
+        fs::write(
+            &path,
+            "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"injected only\"}]}\n",
+        )
+        .unwrap();
+        assert!(
+            parse(&file(&path, Provider::Cortex), &HashMap::new())
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

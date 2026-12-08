@@ -1,9 +1,9 @@
 # Dredge
 
 Dredge is a small, local-first full-text search engine for interactive AI-agent
-session history. It incrementally indexes Claude Code and Codex transcripts and
-returns sessions ranked by text relevance and recency. It never contacts a
-network service and it does not resume or control sessions.
+session history. It incrementally indexes Claude Code, Codex and Cortex Code
+transcripts and returns sessions ranked by text relevance and recency. It never
+contacts a network service and it does not resume or control sessions.
 
 Dredge uses [Tantivy](https://github.com/quickwit-oss/tantivy), an external
 open-source Rust full-text search library, as an embedded dependency for its
@@ -69,7 +69,9 @@ Claude transcripts are discovered as direct `*.jsonl` children beneath
 `$CLAUDE_CONFIG_DIR/projects`, defaulting to `~/.claude/projects`. Nested agent
 directories are not indexed. Codex transcripts are discovered as
 `rollout-*.jsonl` under `$CODEX_HOME/sessions/YYYY/MM/DD`, defaulting to
-`~/.codex/sessions`.
+`~/.codex/sessions`. Cortex Code conversations are discovered as
+`*.history.jsonl` under `~/.snowflake/cortex/conversations`, with titles and
+working directories from the `<id>.json` file beside each one.
 
 The index is stored beneath:
 

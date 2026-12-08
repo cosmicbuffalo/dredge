@@ -10,6 +10,7 @@ pub const SCHEMA_VERSION: u32 = 1;
 pub enum Provider {
     Claude,
     Codex,
+    Cortex,
 }
 
 impl Provider {
@@ -17,6 +18,7 @@ impl Provider {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Cortex => "cortex",
         }
     }
 }

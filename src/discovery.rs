@@ -14,6 +14,7 @@ pub fn discover(paths: &AppPaths) -> Result<Vec<TranscriptFile>> {
     let mut files = Vec::new();
     discover_claude(&paths.claude_root, &mut files);
     discover_codex(&paths.codex_root, &mut files);
+    discover_cortex(&paths.cortex_root, &mut files);
     files.sort_by(|left, right| left.path.cmp(&right.path));
     Ok(files)
 }
@@ -46,6 +47,38 @@ fn discover_codex(root: &Path, files: &mut Vec<TranscriptFile>) {
             }
         }
     }
+}
+
+/// Cortex Code writes each conversation to `conversations/<id>.history.jsonl`,
+/// with its title and working directory in the `<id>.json` sidecar beside it.
+fn discover_cortex(root: &Path, files: &mut Vec<TranscriptFile>) {
+    for path in readable_files(&root.join("conversations")) {
+        let name = path
+            .file_name()
+            .and_then(|part| part.to_str())
+            .unwrap_or("");
+        let Some(id) = name.strip_suffix(".history.jsonl") else {
+            continue;
+        };
+        let sidecar = path.with_file_name(format!("{id}.json"));
+        push_file(Provider::Cortex, path, files);
+        // The title arrives in the sidecar after the first exchange without
+        // touching the transcript, so its mtime counts too: a retitled
+        // conversation is reindexed like one with new messages.
+        if let (Some(file), Some(sidecar_mtime)) = (files.last_mut(), mtime_ns(&sidecar)) {
+            file.mtime_ns = file.mtime_ns.max(sidecar_mtime);
+        }
+    }
+}
+
+fn mtime_ns(path: &Path) -> Option<u128> {
+    fs::metadata(path)
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|duration| duration.as_nanos())
 }
 
 fn readable_dirs(path: &Path) -> Vec<PathBuf> {
@@ -82,12 +115,7 @@ fn push_file(provider: Provider, path: PathBuf, files: &mut Vec<TranscriptFile>)
     let Ok(metadata) = fs::metadata(&path) else {
         return;
     };
-    let mtime_ns = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
+    let mtime_ns = mtime_ns(&path).unwrap_or(0);
     files.push(TranscriptFile {
         provider,
         path: normalize_path(&path),
@@ -148,9 +176,48 @@ mod tests {
         let paths = AppPaths {
             claude_root: claude,
             codex_root: codex,
+            cortex_root: temp.path().join("cortex"),
             data_root: temp.path().join("data"),
         };
         let found = discover(&paths).unwrap();
         assert_eq!(found.len(), 2);
+    }
+
+    // The sidecar's mtime counts, so a title that arrives after the last
+    // message still reindexes the conversation.
+    #[test]
+    fn finds_cortex_conversations_and_counts_the_sidecar_mtime() {
+        let temp = tempdir().unwrap();
+        let conversations = temp.path().join("cortex/conversations");
+        fs::create_dir_all(&conversations).unwrap();
+        let transcript = conversations.join("abc.history.jsonl");
+        let sidecar = conversations.join("abc.json");
+        fs::write(&transcript, "{}\n").unwrap();
+        fs::write(&sidecar, "{}").unwrap();
+        fs::write(conversations.join("notes.jsonl"), "").unwrap();
+        let old = UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        let new = UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000);
+        fs::File::options()
+            .write(true)
+            .open(&transcript)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&sidecar)
+            .unwrap()
+            .set_modified(new)
+            .unwrap();
+        let paths = AppPaths {
+            claude_root: temp.path().join("claude"),
+            codex_root: temp.path().join("codex"),
+            cortex_root: temp.path().join("cortex"),
+            data_root: temp.path().join("data"),
+        };
+        let found = discover(&paths).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].provider, Provider::Cortex);
+        assert_eq!(found[0].mtime_ns, 1_800_000_000 * 1_000_000_000);
     }
 }

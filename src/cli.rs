@@ -69,6 +69,7 @@ enum Command {
 enum ProviderArg {
     Claude,
     Codex,
+    Cortex,
 }
 
 impl From<ProviderArg> for ProviderFilter {
@@ -76,6 +77,7 @@ impl From<ProviderArg> for ProviderFilter {
         match provider {
             ProviderArg::Claude => Self::Claude,
             ProviderArg::Codex => Self::Codex,
+            ProviderArg::Cortex => Self::Cortex,
         }
     }
 }
