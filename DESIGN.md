@@ -9,7 +9,7 @@ not consult or copy the source of other agent-history search tools.
 ## Purpose
 
 Dredge is a small, local-first search engine for interactive AI-agent session
-history. It indexes Claude Code, Codex and Cortex Code transcripts, ranks matches by both
+history. It indexes Claude Code, Codex, Cortex Code and Pi transcripts, ranks matches by both
 relevance and recency, and emits a stable machine-readable result that tools
 such as pmux can consume.
 
@@ -22,8 +22,8 @@ named `dredge`.
   caller owns those actions.
 - A TUI, GUI, MCP server, semantic/vector search, LLM summaries, or network
   service.
-- Parsing every AI client. The provider set is Claude Code, Codex and Cortex
-  Code.
+- Parsing every AI client. The provider set is Claude Code, Codex, Cortex
+  Code and Pi.
 - Determining whether a session is currently live. A process manager such as
   pmux has more reliable process context and joins live state by
   `(provider, session_id)`.
@@ -34,9 +34,9 @@ named `dredge`.
 
 ```text
 dredge index [--force] [--json]
-dredge search <QUERY> [--limit N] [--provider claude|codex|cortex]
+dredge search <QUERY> [--limit N] [--provider claude|codex|cortex|pi]
               [--within PATH] [--refresh auto|always|never] [--json]
-dredge list [--limit N] [--provider claude|codex|cortex] [--within PATH]
+dredge list [--limit N] [--provider claude|codex|cortex|pi] [--within PATH]
             [--refresh auto|always|never] [--json]
 dredge status [--json]
 dredge completions <SHELL>
@@ -96,7 +96,8 @@ require a new `api_version`.
 Contract details:
 
 - Timestamps are UTC Unix seconds.
-- `provider` is a lowercase stable identifier: `claude`, `codex` or `cortex`.
+- `provider` is a lowercase stable identifier: `claude`, `codex`, `cortex` or
+  `pi`.
   Consumers should tolerate identifiers added later.
 - `session_id` is the provider's resumable session identifier.
 - `title`, `title_source`, `first_prompt`, `cwd`, `git_branch`, `started_at`,
@@ -140,6 +141,8 @@ Environment variables override defaults:
 - Claude root: `$CLAUDE_CONFIG_DIR`, else `$HOME/.claude`.
 - Codex root: `$CODEX_HOME`, else `$HOME/.codex`.
 - Cortex Code root: `$HOME/.snowflake/cortex`.
+- Pi sessions: `$PI_CODING_AGENT_SESSION_DIR`, else
+  `$PI_CODING_AGENT_DIR/sessions`, else `$HOME/.pi/agent/sessions`.
 - Dredge data: `$DREDGE_DATA_DIR`, else
   `$XDG_DATA_HOME/dredge`, else `$HOME/.local/share/dredge`.
 
@@ -149,7 +152,9 @@ excluded. Codex transcripts are `rollout-*.jsonl` under
 `<codex-root>/sessions/YYYY/MM/DD/`. Cortex Code transcripts are
 `<id>.history.jsonl` in `<cortex-root>/conversations/`, beside an `<id>.json`
 metadata file whose modification time also counts toward the transcript's, so
-a title written after the last message triggers a reindex.
+a title written after the last message triggers a reindex. Pi sessions are
+`*.jsonl` files in the Pi sessions directory or one level below it (Pi groups
+them by working directory as `--<path>--/<timestamp>_<id>.jsonl`).
 
 Discovery and parsing must tolerate missing roots, unreadable individual files,
 unknown records, malformed individual lines, partially written final lines,
@@ -214,6 +219,16 @@ conversation text.
   results and thinking.
 - Cortex's placeholder title, `Chat for session: <id>`, is ignored in favor of
   the first prompt until the generated title arrives.
+
+### Pi
+
+- The `session` header (the first line) supplies the session id and cwd; the
+  file name's trailing `_<id>` is the fallback.
+- `message` entries hold the conversation. Index user and assistant text
+  blocks; ignore system prompts, tool results, thinking and tool calls, and
+  drop injected wrapper text from user messages as for Claude.
+- The latest `session_info` entry's `name` (set with `/name` or `--name`) is a
+  custom title.
 
 Parser tests must be written from small, original synthetic fixtures. Do not
 copy fixtures or parser code from another history-search project.

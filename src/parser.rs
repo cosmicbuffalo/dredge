@@ -21,6 +21,7 @@ pub fn parse(
         Provider::Claude => parse_claude(file),
         Provider::Codex => parse_codex(file, codex_titles),
         Provider::Cortex => parse_cortex(file),
+        Provider::Pi => parse_pi(file),
     }
 }
 
@@ -272,6 +273,71 @@ fn parse_cortex(file: &TranscriptFile) -> Result<Option<Session>> {
     );
     Ok(Some(finish_session(
         Provider::Cortex,
+        session_id,
+        title,
+        title_source,
+        accumulator,
+        file,
+    )))
+}
+
+/// Pi's session file opens with a `session` header (id, cwd), then one entry
+/// per line. `message` entries hold the conversation; user and assistant text
+/// is indexed, while system prompts, tool results, thinking and tool calls are
+/// not. A `session_info` entry holds the name set with `/name`, which titles
+/// the session as it does in Pi's own picker; the latest one wins.
+fn parse_pi(file: &TranscriptFile) -> Result<Option<Session>> {
+    let mut accumulator = Accumulator::default();
+    let mut session_id = None;
+    let mut name = None;
+    for_each_json_line(file, |value| {
+        accumulator.observe_timestamp(value.get("timestamp").and_then(parse_timestamp));
+        match value.get("type").and_then(Value::as_str).unwrap_or("") {
+            "session" => {
+                if let Some(id) = text_value(&value, &["id"]) {
+                    session_id = Some(id.to_owned());
+                }
+                if let Some(cwd) = text_value(&value, &["cwd"]) {
+                    accumulator.cwd = Some(cwd.to_owned());
+                }
+            }
+            "session_info" => name = first_text(&value, &["name"]),
+            "message" => {
+                let role = value
+                    .pointer("/message/role")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if matches!(role, "user" | "assistant") {
+                    let text = extract_content(value.pointer("/message/content"), role == "user");
+                    if !text.is_empty() {
+                        accumulator.add_message(role, text);
+                    }
+                }
+            }
+            _ => {}
+        }
+    })?;
+    if accumulator.first_prompt.is_none() {
+        return Ok(None);
+    }
+    // The header is the first line; the file name (`<timestamp>_<id>.jsonl`)
+    // is the fallback for a file without one.
+    let session_id = session_id.unwrap_or_else(|| {
+        let stem = file
+            .path
+            .file_stem()
+            .and_then(|part| part.to_str())
+            .unwrap_or_default();
+        stem.rsplit_once('_').map_or(stem, |(_, id)| id).to_owned()
+    });
+    let (title, title_source) = choose_title(
+        name.map(|name| (name, "custom")),
+        None,
+        None,
+        accumulator.first_prompt.clone(),
+    );
+    Ok(Some(finish_session(
+        Provider::Pi,
         session_id,
         title,
         title_source,
@@ -571,6 +637,70 @@ mod tests {
         for hidden in ["needle", "hidden", "tooly", "tool output"] {
             assert!(!session.conversation.contains(hidden), "{hidden}");
         }
+    }
+
+    #[test]
+    fn parses_pi_sessions_names_and_conversation() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("2026-12-09T18-00-00-000Z_d4c25f0d.jsonl");
+        fs::write(
+            &path,
+            concat!(
+                "{\"type\":\"session\",\"version\":3,\"id\":\"d4c25f0d\",\"timestamp\":\"2026-12-09T18:00:00.000Z\",\"cwd\":\"/work\"}\n",
+                "{\"type\":\"message\",\"id\":\"a1\",\"parentId\":null,\"timestamp\":\"2026-12-09T18:00:01.000Z\",\"message\":{\"role\":\"system\",\"content\":\"system secret\"}}\n",
+                "{\"type\":\"message\",\"id\":\"b2\",\"parentId\":\"a1\",\"timestamp\":\"2026-12-09T18:00:02.000Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"image\",\"data\":\"x\"},{\"type\":\"text\",\"text\":\"Fix the pi parser\"}]}}\n",
+                "{\"type\":\"message\",\"id\":\"c3\",\"parentId\":\"b2\",\"timestamp\":\"2026-12-09T18:00:03.000Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"hidden\"},{\"type\":\"text\",\"text\":\"Parser fixed\"},{\"type\":\"toolCall\",\"name\":\"bash\",\"arguments\":{\"command\":\"tooly\"}}]}}\n",
+                "{\"type\":\"message\",\"id\":\"d4\",\"parentId\":\"c3\",\"timestamp\":\"2026-12-09T18:00:04.000Z\",\"message\":{\"role\":\"toolResult\",\"content\":[{\"type\":\"text\",\"text\":\"tool output\"}]}}\n",
+                "{\"type\":\"session_info\",\"id\":\"e5\",\"parentId\":\"d4\",\"timestamp\":\"2026-12-09T18:00:05.000Z\",\"name\":\"First name\"}\n",
+                "{\"type\":\"session_info\",\"id\":\"f6\",\"parentId\":\"e5\",\"timestamp\":\"2026-12-09T18:01:00.000Z\",\"name\":\"Pi parsing\"}\n",
+            ),
+        )
+        .unwrap();
+        let session = parse(&file(&path, Provider::Pi), &HashMap::new())
+            .unwrap()
+            .unwrap();
+        assert_eq!(session.provider, Provider::Pi);
+        assert_eq!(session.session_id, "d4c25f0d");
+        assert_eq!(session.title.as_deref(), Some("Pi parsing"));
+        assert_eq!(session.title_source.as_deref(), Some("custom"));
+        assert_eq!(session.first_prompt.as_deref(), Some("Fix the pi parser"));
+        assert_eq!(session.cwd.as_deref(), Some("/work"));
+        assert_eq!(session.started_at, Some(1_796_839_200));
+        assert_eq!(session.updated_at, 1_796_839_260);
+        assert!(session.conversation.contains("Parser fixed"));
+        for hidden in ["system secret", "hidden", "tooly", "tool output"] {
+            assert!(!session.conversation.contains(hidden), "{hidden}");
+        }
+    }
+
+    // Without a header the id comes from the file name; without a prompt the
+    // session has nothing to search and is skipped.
+    #[test]
+    fn pi_falls_back_to_the_file_name_id_and_skips_empty_sessions() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("2026-12-09T18-00-00-000Z_from-name.jsonl");
+        fs::write(
+            &path,
+            "{\"type\":\"message\",\"message\":{\"role\":\"user\",\"content\":\"Hello\"}}\n",
+        )
+        .unwrap();
+        let session = parse(&file(&path, Provider::Pi), &HashMap::new())
+            .unwrap()
+            .unwrap();
+        assert_eq!(session.session_id, "from-name");
+        assert_eq!(session.title_source.as_deref(), Some("prompt"));
+
+        let empty = temp.path().join("2026-12-09T18-00-00-000Z_empty.jsonl");
+        fs::write(
+            &empty,
+            "{\"type\":\"session\",\"id\":\"empty\",\"cwd\":\"/w\"}\n",
+        )
+        .unwrap();
+        assert!(
+            parse(&file(&empty, Provider::Pi), &HashMap::new())
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

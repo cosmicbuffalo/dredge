@@ -70,6 +70,7 @@ enum ProviderArg {
     Claude,
     Codex,
     Cortex,
+    Pi,
 }
 
 impl From<ProviderArg> for ProviderFilter {
@@ -78,6 +79,7 @@ impl From<ProviderArg> for ProviderFilter {
             ProviderArg::Claude => Self::Claude,
             ProviderArg::Codex => Self::Codex,
             ProviderArg::Cortex => Self::Cortex,
+            ProviderArg::Pi => Self::Pi,
         }
     }
 }

@@ -11,6 +11,7 @@ pub enum Provider {
     Claude,
     Codex,
     Cortex,
+    Pi,
 }
 
 impl Provider {
@@ -19,6 +20,7 @@ impl Provider {
             Self::Claude => "claude",
             Self::Codex => "codex",
             Self::Cortex => "cortex",
+            Self::Pi => "pi",
         }
     }
 }

@@ -8,6 +8,7 @@ pub struct AppPaths {
     pub claude_root: PathBuf,
     pub codex_root: PathBuf,
     pub cortex_root: PathBuf,
+    pub pi_root: PathBuf,
     pub data_root: PathBuf,
 }
 
@@ -27,6 +28,19 @@ impl AppPaths {
             .as_ref()
             .map(|path| path.join(".snowflake").join("cortex"))
             .context("HOME must be set")?;
+        // Pi's sessions directory, with its own overrides: the directory
+        // itself, else `sessions` under Pi's agent directory.
+        let non_empty = |key| env::var_os(key).filter(|value| !value.is_empty());
+        let pi_root = non_empty("PI_CODING_AGENT_SESSION_DIR")
+            .map(PathBuf::from)
+            .or_else(|| {
+                non_empty("PI_CODING_AGENT_DIR").map(|dir| PathBuf::from(dir).join("sessions"))
+            })
+            .or_else(|| {
+                home.as_ref()
+                    .map(|path| path.join(".pi").join("agent").join("sessions"))
+            })
+            .context("HOME or PI_CODING_AGENT_SESSION_DIR must be set")?;
         let data_root = env::var_os("DREDGE_DATA_DIR")
             .map(PathBuf::from)
             .or_else(|| {
@@ -43,6 +57,7 @@ impl AppPaths {
             claude_root,
             codex_root,
             cortex_root,
+            pi_root,
             data_root,
         })
     }
