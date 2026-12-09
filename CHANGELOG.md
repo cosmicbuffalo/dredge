@@ -2,6 +2,12 @@
 
 All notable changes to Dredge are documented here.
 
+## 0.1.3 - 2026-12-09
+
+- Index Pi sessions from `~/.pi/agent/sessions` (or
+  `PI_CODING_AGENT_SESSION_DIR` / `PI_CODING_AGENT_DIR`), titled by their
+  `/name` when set. `--provider pi` filters to them.
+
 ## 0.1.2 - 2026-12-08
 
 - Index Cortex Code conversations from `~/.snowflake/cortex/conversations`,
