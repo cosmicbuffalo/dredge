@@ -15,6 +15,7 @@ pub fn discover(paths: &AppPaths) -> Result<Vec<TranscriptFile>> {
     discover_claude(&paths.claude_root, &mut files);
     discover_codex(&paths.codex_root, &mut files);
     discover_cortex(&paths.cortex_root, &mut files);
+    discover_pi(&paths.pi_root, &mut files);
     files.sort_by(|left, right| left.path.cmp(&right.path));
     Ok(files)
 }
@@ -67,6 +68,20 @@ fn discover_cortex(root: &Path, files: &mut Vec<TranscriptFile>) {
         // conversation is reindexed like one with new messages.
         if let (Some(file), Some(sidecar_mtime)) = (files.last_mut(), mtime_ns(&sidecar)) {
             file.mtime_ns = file.mtime_ns.max(sidecar_mtime);
+        }
+    }
+}
+
+/// Pi groups sessions by working directory (`--<path>--/<ts>_<id>.jsonl`); an
+/// overridden session directory may also hold them directly.
+fn discover_pi(root: &Path, files: &mut Vec<TranscriptFile>) {
+    let jsonl = |path: &PathBuf| path.extension().and_then(|part| part.to_str()) == Some("jsonl");
+    for path in readable_files(root).into_iter().filter(jsonl) {
+        push_file(Provider::Pi, path, files);
+    }
+    for dir in readable_dirs(root) {
+        for path in readable_files(&dir).into_iter().filter(jsonl) {
+            push_file(Provider::Pi, path, files);
         }
     }
 }
@@ -177,10 +192,31 @@ mod tests {
             claude_root: claude,
             codex_root: codex,
             cortex_root: temp.path().join("cortex"),
+            pi_root: temp.path().join("pi"),
             data_root: temp.path().join("data"),
         };
         let found = discover(&paths).unwrap();
         assert_eq!(found.len(), 2);
+    }
+
+    #[test]
+    fn finds_pi_sessions_grouped_by_directory_or_flat() {
+        let temp = tempdir().unwrap();
+        let pi = temp.path().join("pi");
+        fs::create_dir_all(pi.join("--work-app--")).unwrap();
+        fs::write(pi.join("--work-app--/2026-12-09T18-00-00-000Z_a.jsonl"), "").unwrap();
+        fs::write(pi.join("--work-app--/notes.txt"), "").unwrap();
+        fs::write(pi.join("2026-12-09T18-00-00-000Z_b.jsonl"), "").unwrap();
+        let paths = AppPaths {
+            claude_root: temp.path().join("claude"),
+            codex_root: temp.path().join("codex"),
+            cortex_root: temp.path().join("cortex"),
+            pi_root: pi,
+            data_root: temp.path().join("data"),
+        };
+        let found = discover(&paths).unwrap();
+        assert_eq!(found.len(), 2);
+        assert!(found.iter().all(|file| file.provider == Provider::Pi));
     }
 
     // The sidecar's mtime counts, so a title that arrives after the last
@@ -213,6 +249,7 @@ mod tests {
             claude_root: temp.path().join("claude"),
             codex_root: temp.path().join("codex"),
             cortex_root: temp.path().join("cortex"),
+            pi_root: temp.path().join("pi"),
             data_root: temp.path().join("data"),
         };
         let found = discover(&paths).unwrap();

@@ -73,6 +73,7 @@ pub enum ProviderFilter {
     Claude,
     Codex,
     Cortex,
+    Pi,
 }
 
 impl ProviderFilter {
@@ -82,6 +83,7 @@ impl ProviderFilter {
             (Self::Claude, Provider::Claude)
                 | (Self::Codex, Provider::Codex)
                 | (Self::Cortex, Provider::Cortex)
+                | (Self::Pi, Provider::Pi)
         )
     }
 }
@@ -518,6 +520,7 @@ impl Engine {
             "claude" => Provider::Claude,
             "codex" => Provider::Codex,
             "cortex" => Provider::Cortex,
+            "pi" => Provider::Pi,
             value => bail!("unknown indexed provider {value}"),
         };
         Ok(Session {
@@ -880,6 +883,7 @@ mod tests {
                 claude_root: temp.path().join("claude"),
                 codex_root: temp.path().join("codex"),
                 cortex_root: temp.path().join("cortex"),
+                pi_root: temp.path().join("pi"),
                 data_root: temp.path().join("data"),
             };
             fs::create_dir_all(paths.claude_root.join("projects/test")).unwrap();

@@ -1,7 +1,7 @@
 # Dredge
 
 Dredge is a small, local-first full-text search engine for interactive AI-agent
-session history. It incrementally indexes Claude Code, Codex and Cortex Code
+session history. It incrementally indexes Claude Code, Codex, Cortex Code and Pi
 transcripts and returns sessions ranked by text relevance and recency. It never
 contacts a network service and it does not resume or control sessions.
 
@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/cosmicbuffalo/dredge/main/install.s
 
 The installer puts `dredge` in `~/.local/bin` and checks the binary against the
 release's `checksums.txt`; when an authenticated `gh` is available it also
-verifies GitHub build provenance. Set `DREDGE_VERSION` (e.g. `0.1.2`) to pin a
+verifies GitHub build provenance. Set `DREDGE_VERSION` (e.g. `0.1.3`) to pin a
 release, `DREDGE_BIN_DIR` to choose the directory, or
 `DREDGE_VERIFY_ATTESTATION=1` to require the provenance check. Uninstall by
 deleting the binary.
@@ -34,7 +34,7 @@ deleting the binary.
 To build from source instead (Rust 1.88 or newer):
 
 ```sh
-cargo install --git https://github.com/cosmicbuffalo/dredge --tag v0.1.2 --locked
+cargo install --git https://github.com/cosmicbuffalo/dredge --tag v0.1.3 --locked
 ```
 
 From a checkout, `cargo install --path . --locked` installs the working tree.
@@ -71,7 +71,9 @@ directories are not indexed. Codex transcripts are discovered as
 `rollout-*.jsonl` under `$CODEX_HOME/sessions/YYYY/MM/DD`, defaulting to
 `~/.codex/sessions`. Cortex Code conversations are discovered as
 `*.history.jsonl` under `~/.snowflake/cortex/conversations`, with titles and
-working directories from the `<id>.json` file beside each one.
+working directories from the `<id>.json` file beside each one. Pi sessions are
+discovered as `*.jsonl` under `$PI_CODING_AGENT_SESSION_DIR`, else
+`$PI_CODING_AGENT_DIR/sessions`, defaulting to `~/.pi/agent/sessions`.
 
 The index is stored beneath:
 
